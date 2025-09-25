@@ -1,0 +1,279 @@
+{% extends 'base.html' %}
+
+{% block title %}Home - Admin Panel{% endblock %}
+
+{% block header %}User Management{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+    {% if messages %}
+    <div id="msgBox" class="mb-4">
+        {% for message in messages %}
+        <div class="flex items-center justify-between px-4 py-3 rounded text-white mb-2
+            {% if message.tags == 'success' %}bg-green-500{% elif message.tags == 'error' %}bg-red-500{% elif message.tags == 'warning' %}bg-yellow-500 text-black{% else %}bg-blue-500{% endif %}">
+            <span>{{ message }}</span>
+            <button onclick="this.parentElement.style.display='none'" class="ml-4 text-2xl leading-none focus:outline-none">&times;</button>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Filter & Search -->
+    <form method="GET" class="flex flex-col md:flex-row items-center justify-between gap-4 bg-white p-4 rounded shadow">
+        <input type="text" name="search" value="{{ request.GET.search|default_if_none:'' }}" placeholder="Search by username"
+            class="border p-2 rounded w-full md:w-1/3" />
+
+        <select name="role" class="border p-2 rounded w-full md:w-1/4">
+            <option value="">All Roles</option>
+            <option value="admin" {% if request.GET.role == 'admin' %}selected{% endif %}>Admin</option>
+            <option value="user" {% if request.GET.role == 'user' %}selected{% endif %}>User</option>
+        </select>
+
+        <button type="submit"
+            class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 w-full md:w-auto">Filter</button>
+           
+            <button id="openModal" type="button"
+            
+        class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+        + Create User
+    </button>
+    </form>
+
+    <!-- User List Table -->
+    <div class="bg-white p-6 rounded shadow overflow-x-auto">
+        <h2 class="text-xl font-semibold mb-4">Users</h2>
+        <table class="w-full text-left table-auto border border-gray-200 rounded">
+    <thead>
+        <tr class="bg-gray-100">
+            <th class="px-4 py-2">Username</th>
+            <th class="px-4 py-2">Role</th>
+            <th class="px-4 py-2">Manage Role</th>
+            <th class="px-4 py-2">Assign Admin</th>
+            <th class="px-4 py-2">Delete</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for user in users %}
+        <tr class="border-b hover:bg-gray-50 transition">
+            <td class="px-4 py-2">{{ user.username }}</td>
+            <td class="px-4 py-2">
+                {% if user.role == "USER" %}
+                    User
+                {% elif user.role == "ADMIN" %}
+                    Admin
+                {% else %}
+                    Super Admin
+                {% endif %}
+            </td>
+
+            <!-- Manage Role -->
+            <td class="px-4 py-2">
+                {% if request.user != user and request.user.role == "SUPER_ADMIN" %}
+                <form method="POST" action="{% url 'toggle_user_role' user.id %}">
+                    {% csrf_token %}
+                    {% if user.role == "USER" %}
+                        <button type="submit" class="bg-green-600 text-white px-3 py-1 rounded hover:bg-green-700 text-sm w-full">
+                            Promote to Admin
+                        </button>
+                    {% elif user.role == "ADMIN" %}
+                        <button type="submit" class="bg-yellow-500 text-white px-3 py-1 rounded hover:bg-yellow-600 text-sm w-full">
+                            Demote to User
+                        </button>
+                    {% endif %}
+                </form>
+                {% else %}
+                <span class="text-gray-400 text-sm">No Access</span>
+                {% endif %}
+            </td>
+
+            <!-- Assign Admin -->
+            <td class="px-4 py-2">
+                {% if request.user.role == "SUPER_ADMIN" and user.role == "USER" %}
+                <form method="POST" action="{% url 'assign_admin_to_user' user.id %}" class="flex items-center gap-2">
+                    {% csrf_token %}
+                    <select name="assigned_admin_id" class="border px-2 py-1 rounded text-sm w-32">
+                        <option value="">-- Select --</option>
+                        {% for admin in users %}
+                            {% if admin.role == "ADMIN"%}
+                            <option value="{{ admin.id }}" {% if user.assigned_admin == admin %}selected{% endif %}>
+                                {{ admin.username }}
+                            </option>
+                            {% endif %}
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="bg-blue-500 text-white px-2 py-1 rounded text-xs">Assign</button>
+                </form>
+                {% else %}
+                <span class="text-gray-400 text-sm">Not Applicable</span>
+                {% endif %}
+            </td>
+
+            <!-- Delete User -->
+            <td class="px-4 py-2">
+                {% if request.user.role == "SUPER_ADMIN" and request.user != user %}
+                <form method="POST" action="{% url 'delete_user' user.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="bg-red-600 text-white px-3 py-1 rounded hover:bg-red-700 text-sm w-full">
+                        Delete
+                    </button>
+                </form>
+                {% else %}
+                <span class="text-gray-400 text-sm">No Access</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr>
+            <td colspan="5" class="text-center py-4 text-gray-500">No users found.</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+
+    </div>
+
+
+    <!-- Modal -->
+<div id="createUserModal"
+     class="fixed inset-0 z-50 hidden items-center justify-center bg-black bg-opacity-50 backdrop-blur-sm min-h-screen">
+
+    <div class="bg-white rounded-lg w-[90%] md:w-[500px] p-6 relative shadow-lg">
+        <!-- Close button -->
+        <button id="closeModal" class="absolute top-2 right-2 text-gray-600 hover:text-black text-2xl">&times;</button>
+
+        <h2 class="text-xl font-semibold mb-4">Create New User</h2>
+        <form method="POST"  action="{% url 'home' %}" id="createUserForm" class="space-y-4" novalidate>
+    {% csrf_token %}
+    <div class="grid gap-4">
+        <div>
+            <input id="username" type="text" name="username" placeholder="Username" required class="border p-2 rounded w-full">
+            <p class="text-red-500 text-sm hidden" id="usernameError">Username is required.</p>
+        </div>
+
+        <div>
+            <input id="firstName" type="text" name="first_name" placeholder="First Name" required class="border p-2 rounded w-full">
+            <p class="text-red-500 text-sm hidden" id="firstNameError">First name is required.</p>
+        </div>
+
+        <div>
+            <input id="lastName" type="text" name="last_name" placeholder="Last Name" required class="border p-2 rounded w-full">
+            <p class="text-red-500 text-sm hidden" id="lastNameError">Last name is required.</p>
+        </div>
+
+        <div>
+            <input id="password1" type="password" name="password1" placeholder="Password" required class="border p-2 rounded w-full">
+            <p class="text-red-500 text-sm hidden" id="password1Error">Password must be at least 6 characters.</p>
+        </div>
+
+        <div>
+            <input id="password2" type="password" name="password2" placeholder="Confirm Password" required class="border p-2 rounded w-full">
+            <p class="text-red-500 text-sm hidden" id="password2Error">Passwords do not match.</p>
+        </div>
+
+        <select name="role" class="border p-2 rounded w-full">
+            <option value="USER" selected>User</option>
+            <option value="ADMIN">Admin</option>
+            <option value="SUPER_ADMIN">Superadmin</option>
+        </select>
+    </div>
+
+    <div class="flex justify-end">
+        <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">
+            Create User
+        </button>
+    </div>
+</form>
+    </div>
+</div>
+
+
+<script>
+    const openBtn = document.getElementById("openModal");
+    const closeBtn = document.getElementById("closeModal");
+    const modal = document.getElementById("createUserModal");
+
+    openBtn.addEventListener("click", () => {
+        modal.classList.remove("hidden");
+        modal.classList.add("flex");
+    });
+
+    closeBtn.addEventListener("click", () => {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    });
+
+    // Close modal on ESC key press
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+    });
+
+    modal.addEventListener("click", function (e) {
+    if (e.target === modal) {
+        modal.classList.add("hidden");
+        modal.classList.remove("flex");
+    }
+});
+
+</script>
+
+<script>
+    document.getElementById("createUserForm").addEventListener("submit", function (e) {
+        let hasError = false;
+
+        // Fields
+        const username = document.getElementById("username");
+        const firstName = document.getElementById("firstName");
+        const lastName = document.getElementById("lastName");
+        const password1 = document.getElementById("password1");
+        const password2 = document.getElementById("password2");
+
+        // Errors
+        const usernameError = document.getElementById("usernameError");
+        const firstNameError = document.getElementById("firstNameError");
+        const lastNameError = document.getElementById("lastNameError");
+        const password1Error = document.getElementById("password1Error");
+        const password2Error = document.getElementById("password2Error");
+
+        // Reset all errors
+        [usernameError, firstNameError, lastNameError, password1Error, password2Error].forEach(e => e.classList.add("hidden"));
+
+        // Validate
+        if (username.value.trim() === "") {
+            usernameError.classList.remove("hidden");
+            hasError = true;
+        }
+
+        if (firstName.value.trim() === "") {
+            firstNameError.classList.remove("hidden");
+            hasError = true;
+        }
+
+        if (lastName.value.trim() === "") {
+            lastNameError.classList.remove("hidden");
+            hasError = true;
+        }
+
+        if (password1.value.length < 8) {
+            password1Error.textContent = "Password must be at least 8 characters.";
+            password1Error.classList.remove("hidden");
+            hasError = true;
+        }
+
+        if (password1.value !== password2.value) {
+            password2Error.textContent = "Passwords do not match.";
+            password2Error.classList.remove("hidden");
+            hasError = true;
+        }
+
+        if (hasError) {
+            e.preventDefault();  // stop form from submitting
+        }
+    });
+</script>
+
+
+</div>
+{% endblock %}
